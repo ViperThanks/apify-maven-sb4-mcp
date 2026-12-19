@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createPpeMeter, EVENT_PRICES_USD, PPE_EVENTS, eventPriceUsd, defaultBillingLogPath, type Charger } from '../dist/billing/ppe.js';
+import { currentRequestId, requestIdFromHeaders, runWithRequestScope, ACTOR_REQUEST_ID_HEADER } from '../dist/billing/request-context.js';
+
+function tempLog(): { dir: string; file: string; cleanup: () => void } {
+    const dir = mkdtempSync(path.join(tmpdir(), 'ppe-test-'));
+    return { dir, file: path.join(dir, 'nested', 'billing.jsonl'), cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('pricing table matches the four pay-per-event names and the documented $0.01–$0.03 range', () => {
+    assert.deepEqual(EVENT_PRICES_USD, {
+        'tool-call-analyze-pom': 0.01,
+        'online-lookup-analyze-pom': 0.02,
+        'tool-call-vt-config': 0.01,
+        'tool-call-estimate': 0.01,
+    });
+    assert.equal(eventPriceUsd('tool-call-analyze-pom'), 0.01);
+    assert.equal(eventPriceUsd('unknown-event'), null);
+    const payPerEvent = JSON.parse(readFileSync(new URL('../.actor/pay_per_event.json', import.meta.url), 'utf8')) as { pricingModel: string; pricingInfos: Array<{ eventName: string; eventPriceUsd: number }> };
+    assert.equal(payPerEvent.pricingModel, 'payPerEvent');
+    for (const [eventName, price] of Object.entries(EVENT_PRICES_USD)) {
+        const info = payPerEvent.pricingInfos.find((p) => p.eventName === eventName);
+        assert.ok(info, `${eventName} must be declared in .actor/pay_per_event.json`);
+        assert.equal(info.eventPriceUsd, price, `${eventName} price must match the Actor pricing configuration`);
+    }
+    assert.ok(payPerEvent.pricingInfos.every((p) => /^[a-z0-9-]{1,40}$/.test(p.eventName)));
+});
+
+test('dry-run mode records structured telemetry (file + in-memory summary) and never charges', async () => {
+    const tmp = tempLog();
+    try {
+        const meter = createPpeMeter({ isAtHome: false, logPath: tmp.file });
+        assert.equal(meter.mode, 'dry-run');
+        const a = await meter.chargeEvent(PPE_EVENTS.analyzePom);
+        const b = await meter.chargeEvent(PPE_EVENTS.onlineLookup);
+        const c = await meter.chargeEvent(PPE_EVENTS.vtConfig, 3);
+        assert.equal(a.ok, true);
+        assert.equal(a.mode, 'dry-run');
+        assert.equal(a.chargedCount, 1);
+        assert.equal(a.eventPriceUsd, 0.01);
+        assert.equal(a.chargedUsd, null);
+        assert.equal(c.count, 3);
+        assert.equal(c.chargedCount, 3);
+        const lines = readFileSync(tmp.file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        assert.equal(lines.length, 3);
+        assert.equal(lines[0].eventName, 'tool-call-analyze-pom');
+        assert.equal(lines[1].eventName, 'online-lookup-analyze-pom');
+        assert.equal(lines[2].count, 3);
+        assert.ok(lines.every((l) => l.ts && l.mode === 'dry-run' && l.ok === true));
+        assert.deepEqual(meter.summary().map((e) => [e.eventName, e.count]), [['tool-call-analyze-pom', 1], ['online-lookup-analyze-pom', 1], ['tool-call-vt-config', 1]]);
+        assert.deepEqual(meter.totals(), { events: 3, charged: 0, failures: 0, usd: 0 });
+    } finally {
+        tmp.cleanup();
+    }
+});
+
+test('apify mode charges through the injected charger and reports the charged USD', async () => {
+    const calls: Array<{ eventName: string; count: number; requestId?: string }> = [];
+    const charger: Charger = async (req) => {
+        calls.push(req);
+        return { chargedCount: req.count };
+    };
+    const meter = createPpeMeter({ isAtHome: true, charger, persist: false });
+    assert.equal(meter.mode, 'apify');
+    const outcome = await meter.chargeEvent(PPE_EVENTS.onlineLookup, 2);
+    assert.equal(outcome.ok, true);
+    assert.equal(outcome.chargedCount, 2);
+    assert.equal(outcome.chargedUsd, 0.04);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].eventName, 'online-lookup-analyze-pom');
+    assert.equal(calls[0].count, 2);
+    assert.equal(calls[0].requestId, undefined);
+    assert.deepEqual(meter.totals(), { events: 1, charged: 2, failures: 0, usd: 0.04 });
+});
+
+test('apify mode surfaces partial charges and charger failures as ok=false without throwing', async () => {
+    const partial = createPpeMeter({ isAtHome: true, charger: async () => ({ chargedCount: 0 }), persist: false });
+    const p = await partial.chargeEvent(PPE_EVENTS.estimate);
+    assert.equal(p.ok, false);
+    assert.equal(p.chargedCount, 0);
+    assert.match(p.error ?? '', /partial charge/);
+    assert.equal(p.chargedUsd, 0);
+
+    const failing = createPpeMeter({ isAtHome: true, charger: async () => { throw new Error('payment required'); }, persist: false });
+    const f = await failing.chargeEvent(PPE_EVENTS.vtConfig);
+    assert.equal(f.ok, false);
+    assert.equal(f.error, 'payment required');
+    assert.equal(failing.totals().failures, 1);
+});
+
+test('X-Actor-Request-ID from the current request scope is forwarded to the charger', async () => {
+    const seen: string[] = [];
+    const charger: Charger = async (req) => {
+        seen.push(req.requestId ?? 'none');
+        return { chargedCount: 1 };
+    };
+    const meter = createPpeMeter({ isAtHome: true, charger, persist: false });
+    await runWithRequestScope({ requestId: 'req-42' }, () => meter.chargeEvent(PPE_EVENTS.analyzePom));
+    await meter.chargeEvent(PPE_EVENTS.analyzePom);
+    assert.deepEqual(seen, ['req-42', 'none']);
+    assert.equal(currentRequestId(), undefined, 'scope does not leak outside the request');
+    assert.equal(requestIdFromHeaders({ [ACTOR_REQUEST_ID_HEADER]: 'abc' }), 'abc');
+    assert.equal(requestIdFromHeaders({ 'X-Actor-Request-Id': ['x', 'y'] }), 'x');
+    assert.equal(requestIdFromHeaders({ get: (name: string) => (name.toLowerCase() === ACTOR_REQUEST_ID_HEADER ? ' from-headers ' : null) }), 'from-headers');
+    assert.equal(requestIdFromHeaders({}), undefined);
+});
+
+test('SB4_MCP_BILLING_LOG overrides the default telemetry path; telemetry write failures do not break charging', async () => {
+    const previous = process.env.SB4_MCP_BILLING_LOG;
+    try {
+        process.env.SB4_MCP_BILLING_LOG = '/tmp/custom-billing.jsonl';
+        assert.equal(defaultBillingLogPath(), path.resolve('/tmp/custom-billing.jsonl'));
+        delete process.env.SB4_MCP_BILLING_LOG;
+        assert.match(defaultBillingLogPath(), /apify-maven-sb4-mcp\/billing-dryrun\.jsonl$/);
+        const broken = createPpeMeter({ isAtHome: false, logPath: '/proc/definitely/not/writable/billing.jsonl' });
+        const outcome = await broken.chargeEvent(PPE_EVENTS.estimate);
+        assert.equal(outcome.ok, true);
+    } finally {
+        if (previous === undefined) delete process.env.SB4_MCP_BILLING_LOG;
+        else process.env.SB4_MCP_BILLING_LOG = previous;
+    }
+});

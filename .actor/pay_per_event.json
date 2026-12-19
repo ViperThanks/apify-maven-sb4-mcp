@@ -1,0 +1,26 @@
+{
+  "pricingModel": "payPerEvent",
+  "pricingInfos": [
+    {
+      "eventName": "tool-call-analyze-pom",
+      "eventPriceUsd": 0.01,
+      "eventDescription": "One analyze_pom_sb4_readiness tool call against the built-in Spring Boot 4 / Jackson 3 / Security 7 / Hibernate 7 / Jakarta EE 11 / Java 25 rule database (offline rules, no network)"
+    },
+    {
+      "eventName": "online-lookup-analyze-pom",
+      "eventPriceUsd": 0.02,
+      "eventDescription": "Charged in addition to tool-call-analyze-pom when the caller sets onlineLookup=true: Maven Central latest-version lookups plus OSV.dev vulnerability ids for the declared versions (official public APIs)"
+    },
+    {
+      "eventName": "tool-call-vt-config",
+      "eventPriceUsd": 0.01,
+      "eventDescription": "One check_virtual_thread_config tool call: Java 25 virtual-thread diagnosis of application.yml / application.properties with HikariCP pool sizing and fix snippets"
+    },
+    {
+      "eventName": "tool-call-estimate",
+      "eventPriceUsd": 0.01,
+      "eventDescription": "One estimate_sb4_migration_effort tool call: deterministic person-days, risk score, wave plan and verification checklist"
+    }
+  ],
+  "maxChargeEventCountUsd": 5
+}
