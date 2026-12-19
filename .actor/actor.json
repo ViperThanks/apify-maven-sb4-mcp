@@ -1,20 +1,13 @@
 {
-  "actorSchema": 1,
+  "actorSpecification": 1,
   "name": "maven-sb4-compat-mcp",
   "title": "Spring Boot 4 Readiness MCP Server — pom.xml, virtual threads & migration effort",
   "description": "MCP server for AI agents that plan Spring Boot 4 upgrades: analyzes pom.xml for Jackson 3 / Spring Security 7 / Hibernate 7 / Jakarta EE 11 / Java 25 compatibility (with optional Maven Central + OSV.dev lookups), diagnoses Java 25 virtual-thread pitfalls in application.yml / application.properties, and estimates migration effort with a phased wave plan. Runs in Standby mode with pay-per-event pricing ($0.01–$0.03 per tool call); also usable locally over stdio.",
-  "version": "0.1.0",
+  "version": "0.1",
   "buildTag": "latest",
-  "type": "docker",
-  "meta": {
-    "documentationUrl": "https://apify.com/ACTOR_ID/maven-sb4-compat-mcp",
-    "categories": ["AI", "DEVELOPER_TOOLS"]
-  },
-  "defaultRunOptions": {
-    "memoryMbytes": 512,
-    "timeoutSecs": 3600
-  },
+  "usesStandbyMode": true,
   "webServerMcpPath": "/mcp",
-  "input": "./input_schema.json",
-  "usageReadMeFilePath": "../README.md"
+  "dockerfile": "../Dockerfile",
+  "readme": "../README.md",
+  "input": "./input_schema.json"
 }
