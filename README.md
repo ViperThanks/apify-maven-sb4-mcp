@@ -218,8 +218,11 @@ npm install
 npm run build          # tsc -> dist/
 npm test               # build + node --test (unit tests, mocked Maven Central / OSV.dev, real stdio + HTTP E2E)
 npm run privacy-audit  # greps the tree for home paths, IPs, secrets, employer terms
+npm run smoke:docker   # docker build -t mcp-smoke:ci . + live JSON-RPC smoke test of the running container (readiness, health, initialize, tools/call, adversarial input)
 docker build -t maven-sb4-compat-mcp . && docker run --rm -p 3000:3000 -e ACTOR_WEB_SERVER_PORT=3000 maven-sb4-compat-mcp
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, `npm test` and the privacy audit on every push to `main` and every pull request, plus the Docker build + `scripts/docker-smoke.mjs` smoke test against the built image.
 
 Layout: `src/server.ts` (MCP tools) · `src/data/compat-rules.ts` (rule database) · `src/pom/` (parser + engine) · `src/vt/checker.ts` · `src/estimate/estimator.ts` · `src/online/lookup.ts` · `src/billing/ppe.ts` (Pay-Per-Event meter) · `src/http-standby.ts` · `src/stdio.ts`.
 

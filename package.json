@@ -18,10 +18,13 @@
   "scripts": {
     "clean": "rm -rf dist",
     "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/http-standby.js",
     "start:stdio": "node dist/stdio.js",
     "dev:stdio": "tsx src/stdio.ts",
     "test": "npm run build && node --import tsx --test test/*.test.ts",
+    "test:unit": "npm run build && node --import tsx --test test/compat-rules.test.ts test/estimator.test.ts test/pom-parser.test.ts test/vt-checker.test.ts test/online-lookup.test.ts test/ppe.test.ts",
+    "smoke:docker": "docker build -t mcp-smoke:ci . && node scripts/docker-smoke.mjs",
     "privacy-audit": "node scripts/privacy-audit.mjs"
   },
   "dependencies": {
