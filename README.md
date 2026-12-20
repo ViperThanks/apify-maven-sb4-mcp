@@ -1,5 +1,7 @@
 # Spring Boot 4 Readiness MCP Server — pom.xml analyzer, virtual-thread diagnosis & migration estimate
 
+[![ViperThanks/apify-maven-sb4-mcp MCP server](https://glama.ai/mcp/servers/ViperThanks/apify-maven-sb4-mcp/badges/score.svg)](https://glama.ai/mcp/servers/ViperThanks/apify-maven-sb4-mcp)
+
 **Maven `pom.xml` → Spring Boot 4 / Jackson 3 / Spring Security 7 / Hibernate 7 / Jakarta EE 11 / Java 25 readiness in one MCP tool call.** Runs as an **Apify Standby-mode MCP server with Pay-Per-Event pricing ($0.01–$0.03 per tool call)** or locally over **stdio** for Claude Desktop, Cursor, Claude Code, Antigravity and CI agents. No code upload, no scraping — a deterministic rule engine plus optional lookups against official public APIs (Maven Central, OSV.dev).
 
 - **Apify Standby MCP endpoint:** `https://mcp.apify.com/YOUR_ACTOR_ID/maven-sb4-compat-mcp` (streamable HTTP, JSON-RPC 2.0)
@@ -210,6 +212,17 @@ apify push                       # builds the Dockerfile and uploads the Actor
 Then in the Apify Console: enable **Standby mode** for the Actor (build `latest`, 512 MB is enough), confirm **Pay per event** pricing in *Monetization* (it is read from `.actor/pay_per_event.json`), publish to the Store. The MCP endpoint appears under *Integrations → MCP server*.
 
 Notes: the Dockerfile is authoritative for the build — if a future Apify CLI version rejects `"type": "docker"` or `"maxChargeEventCountUsd"` in the JSON files, delete those two lines and push again; neither affects runtime behaviour.
+
+## Publish to the official MCP Registry (dry-run only)
+
+`server.json` targets `io.github.ViperThanks/apify-maven-sb4-mcp` as an npm package (`apify-maven-sb4-mcp@0.1.0`). The npm package is **not yet published** and the Apify Standby endpoint still contains the `YOUR_ACTOR_ID` placeholder, so `server.json` intentionally declares `packages` only (no placeholder `remotes`). Publishing to the MCP Registry has these prerequisites; only schema/validation dry-runs have been run so far (nothing has been published):
+
+1. **Publish the npm package first.** Add `"mcpName": "io.github.ViperThanks/apify-maven-sb4-mcp"` to `package.json` (it **must** match `server.json` `name`), then run `npm run build && npm publish --access public`. Confirm `https://registry.npmjs.org/apify-maven-sb4-mcp/0.1.0` returns that exact `mcpName`.
+2. **Install the official `mcp-publisher` CLI.** Use `brew install mcp-publisher` or the release binary from `https://github.com/modelcontextprotocol/registry/releases`. Do **not** use `npx mcp-publisher`: the npm package with that name is an unrelated project.
+3. **Authenticate to the GitHub namespace.** Run `mcp-publisher login github` (device flow). Personal account `ViperThanks` grants the `io.github.ViperThanks/*` namespace; publishing under an organization requires an org Owner and the GitHub Actions OIDC flow (or a PAT with `read:org`).
+4. **Validate, then publish.** `mcp-publisher validate` is a read-only dry run (it posts `server.json` to the registry's `/v0/validate` endpoint, no login or write). After steps 1–3 succeed, run `mcp-publisher publish` and verify with `curl 'https://registry.modelcontextprotocol.io/v0/servers?search=io.github.ViperThanks/apify-maven-sb4-mcp'`.
+
+Keep `package.json` `version` and `server.json` `version` in lockstep for every release; the registry only accepts a published, exact npm version (dist-tags such as `latest` are rejected). To add the hosted Apify endpoint later, deploy the Actor first and add its verified Standby URL under `remotes` in `server.json`.
 
 ## Development
 

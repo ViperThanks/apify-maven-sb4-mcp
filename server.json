@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ViperThanks/apify-maven-sb4-mcp",
+  "title": "Spring Boot 4 Readiness MCP Server",
+  "description": "Spring Boot 4 / Java 25 readiness for Maven pom.xml, virtual-thread config and migration effort.",
+  "version": "0.1.0",
+  "websiteUrl": "https://github.com/ViperThanks/apify-maven-sb4-mcp",
+  "repository": {
+    "url": "https://github.com/ViperThanks/apify-maven-sb4-mcp",
+    "source": "github",
+    "id": "1503409849"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "apify-maven-sb4-mcp",
+      "version": "0.1.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SB4_MCP_ONLINE_LOOKUP",
+          "description": "Set to 1 to enable Maven Central and OSV.dev lookups in analyze_pom_sb4_readiness; 0 or unset keeps analysis offline.",
+          "default": "0",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
