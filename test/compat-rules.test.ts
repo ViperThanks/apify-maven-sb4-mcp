@@ -65,6 +65,27 @@ test('negative case: Boot 3.4 + javax + Jackson 2 + Security 6 + Hibernate 5 is 
     assert.deepEqual(severities, [...severities].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
 });
 
+test('COMPILER-PARAMETERS-MISSING respects Boot parent defaults, maven.compiler.parameters and explicit plugin overrides', () => {
+    // Boot parent 默认已配置 -parameters：仅声明 fork 的显式 compiler plugin 不应误报 medium。
+    const bootParent = analyzePomXml(POM_BOOT34);
+    assert.ok(!ids(bootParent).includes('COMPILER-PARAMETERS-MISSING'));
+
+    // 非 Boot parent 项目：属性 maven.compiler.parameters=true 视为已满足。
+    const noParent = `<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version><properties><java.version>25</java.version>__PROPS__</properties><build><plugins><plugin><artifactId>maven-compiler-plugin</artifactId><configuration><fork>true</fork></configuration></plugin></plugins></build></project>`;
+    assert.ok(!ids(analyzePomXml(noParent.replace('__PROPS__', '<maven.compiler.parameters>true</maven.compiler.parameters>'))).includes('COMPILER-PARAMETERS-MISSING'));
+    // 非 Boot parent 且未设置属性：保留 medium 发现。
+    const missing = analyzePomXml(noParent.replace('__PROPS__', ''));
+    const finding = missing.findings.find((f) => f.ruleId === 'COMPILER-PARAMETERS-MISSING');
+    assert.equal(finding?.severity, 'medium');
+
+    // Boot parent 下显式 <parameters>false</parameters> 覆盖默认值，仍应告警。
+    const overrideFalse = analyzePomXml(POM_BOOT34.replace('<fork>true</fork>', '<fork>true</fork><parameters>false</parameters>'));
+    assert.ok(ids(overrideFalse).includes('COMPILER-PARAMETERS-MISSING'));
+    // 显式 <parameters>true</parameters> 满足要求。
+    const overrideTrue = analyzePomXml(POM_BOOT34.replace('<fork>true</fork>', '<fork>true</fork><parameters>true</parameters>'));
+    assert.ok(!ids(overrideTrue).includes('COMPILER-PARAMETERS-MISSING'));
+});
+
 test('BOM-first Boot 3.5 pom: Boot detected from the spring-boot-dependencies import, version-managed artifacts flagged for verification', () => {
     const result = analyzePomXml(POM_BOOT35_BOM);
     assert.equal(result.boot.version, '3.5.7');

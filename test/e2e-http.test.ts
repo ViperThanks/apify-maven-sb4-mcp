@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startHttpStandby, MCP_PATH, READINESS_HEADER, SESSION_HEADER, type StandbyHandle } from '../dist/http-standby.js';
@@ -33,6 +34,31 @@ async function startStandby(t: TestContext, jsonResponse = true): Promise<{ hand
 
 function post(url: string, body: unknown, headers: Record<string, string> = {}): Promise<Response> {
     return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: ACCEPT, [SESSION_HEADER]: '', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+}
+
+/** 通过裸 TCP 套接字发送原始 HTTP 报文，用于覆盖 fetch 会自动规范化的畸形 request-target。 */
+function rawHttp(port: number, requestText: string, timeoutMs = 5000): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const socket = connect({ host: '127.0.0.1', port });
+        let data = '';
+        const timer = setTimeout(() => {
+            socket.destroy();
+            reject(new Error('raw HTTP request timed out'));
+        }, timeoutMs);
+        socket.setEncoding('utf8');
+        socket.on('connect', () => socket.write(requestText));
+        socket.on('data', (chunk: string) => {
+            data += chunk;
+        });
+        socket.on('end', () => {
+            clearTimeout(timer);
+            resolve(data);
+        });
+        socket.on('error', (error) => {
+            clearTimeout(timer);
+            reject(error);
+        });
+    });
 }
 
 test('real HTTP standby: readiness probe, health, MCP initialize + tools/list + tools/call over Streamable HTTP (JSON mode)', async (t) => {
@@ -140,6 +166,30 @@ test('real HTTP standby: readiness probe, health, MCP initialize + tools/list + 
     assert.equal(lines.length, 3);
     assert.equal(lines.find((l) => l.eventName === 'tool-call-analyze-pom').requestId, 'tenant-7', 'X-Actor-Request-ID propagated to the charge call');
     assert.equal(lines.find((l) => l.eventName === 'tool-call-vt-config').requestId, undefined);
+});
+
+test('malformed request-target (GET //) returns 400 without crashing and the server keeps serving', async (t) => {
+    const { handle } = await startStandby(t, true);
+    const base = `http://127.0.0.1:${handle.port}`;
+    // 回归：畸形 request-target 曾让 new URL 抛出未捕获异常并击杀进程。
+    for (const target of ['//', '///', '/\\evil']) {
+        const raw = await rawHttp(handle.port, `GET ${target} HTTP/1.1\r\nHost: 127.0.0.1:${handle.port}\r\nConnection: close\r\n\r\n`);
+        assert.match(raw, /^HTTP\/1\.[01] 400 /, `target ${target} must be rejected with 400`);
+        assert.match(raw, /"error":"bad_request"/);
+    }
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.status, 200, 'process survived malformed request targets');
+});
+
+test('local loopback listener rejects foreign Host headers for DNS-rebinding protection', async (t) => {
+    const { handle } = await startStandby(t, true);
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'spoof', version: '1' } } });
+    const raw = await rawHttp(
+        handle.port,
+        `POST ${MCP_PATH} HTTP/1.1\r\nHost: evil.example\r\nContent-Type: application/json\r\nAccept: ${ACCEPT}\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+    );
+    assert.match(raw, /^HTTP\/1\.[01] 403 /);
+    assert.equal((await fetch(`http://127.0.0.1:${handle.port}/health`)).status, 200);
 });
 
 test('SSE mode: initialize and tools/call stream a single JSON-RPC response over text/event-stream', async (t) => {

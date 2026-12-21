@@ -95,16 +95,18 @@ export function estimateMigrationEffort(input: EstimateInput): EstimateResult {
 
     let analysis: AnalysisResult | undefined;
     let basis: EstimateResult['inputs']['basis'] = 'defaults';
-    if (input.pomXml !== undefined && input.pomXml.trim().length > 0) {
+    const hasExplicitCounts = input.findingCounts !== undefined;
+    // 显式 findingCounts 优先：不再解析 pomXml/dependencies，避免被丢弃的发现项或无效 XML 影响整单口径。
+    if (!hasExplicitCounts && input.pomXml !== undefined && input.pomXml.trim().length > 0) {
         analysis = analyze({ pomXml: input.pomXml, targetBootLine });
         basis = 'pom';
-    } else if (input.dependencies && input.dependencies.length > 0) {
+    } else if (!hasExplicitCounts && input.dependencies && input.dependencies.length > 0) {
         analysis = analyze({ dependencies: input.dependencies, properties: input.properties, parent: input.parent, targetBootLine });
         basis = 'dependencies';
     }
 
     const findingCounts = input.findingCounts ? countBySeverity(undefined, input.findingCounts) : countBySeverity(analysis);
-    if (basis === 'defaults' && input.findingCounts) basis = 'finding-counts';
+    if (hasExplicitCounts) basis = 'finding-counts';
 
     const bootVersion = analysis?.boot.version ?? input.parent?.version ?? null;
     const javaVersion = analysis?.java.version ?? (input.properties?.['java.version'] ? Number.parseInt(String(input.properties['java.version']), 10) : null);

@@ -17,6 +17,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { connect } from 'node:net';
 
 // ── arguments ─────────────────────────────────────────────────────────────────────────────────────────────────
 const argv = process.argv.slice(2);
@@ -108,6 +109,31 @@ function post(base, body, headers = {}) {
 }
 
 const json = async (response) => response.json();
+
+/** 通过裸 TCP 套接字发送原始 HTTP 报文，覆盖 fetch 无法构造的畸形 request-target。 */
+function rawHttp(port, requestText, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+        const socket = connect({ host: '127.0.0.1', port: Number(port) });
+        let data = '';
+        const timer = setTimeout(() => {
+            socket.destroy();
+            reject(new Error('raw HTTP request timed out'));
+        }, timeoutMs);
+        socket.setEncoding('utf8');
+        socket.on('connect', () => socket.write(requestText));
+        socket.on('data', (chunk) => {
+            data += chunk;
+        });
+        socket.on('end', () => {
+            clearTimeout(timer);
+            resolve(data);
+        });
+        socket.on('error', (error) => {
+            clearTimeout(timer);
+            reject(error);
+        });
+    });
+}
 
 // ── main ──────────────────────────────────────────────────────────────────────────────────────────────────────
 let failed = false;
@@ -215,6 +241,14 @@ try {
     });
 
     // e) adversarial input
+    await check('malformed request-target (GET //) returns 400 and the server keeps serving', async () => {
+        // 回归：GET // 曾触发未捕获的 Invalid URL 异常并击杀容器进程。
+        const raw = await rawHttp(port, `GET // HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+        assert.match(raw, /^HTTP\/1\.[01] 400 /);
+        assert.match(raw, /"error":"bad_request"/);
+        assert.equal((await fetch(`${base}/health`)).status, 200);
+    });
+
     await check('malformed JSON body is rejected (HTTP 400) and the server keeps serving', async () => {
         const response = await post(base, 'not json at all {', H);
         assert.equal(response.status, 400);

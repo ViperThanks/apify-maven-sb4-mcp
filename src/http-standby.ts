@@ -76,6 +76,23 @@ function sendJson(res: ServerResponse, status: number, body: unknown, extraHeade
     res.end(payload);
 }
 
+const REQUEST_URL_BASE = 'http://localhost';
+
+/**
+ * 解析 HTTP request-target 并校验它仍落在本地哨兵源上。
+ * `//`、`///`、反斜杠路径或绝对 URL 会导致 WHATWG URL 抛错或改写 origin，
+ * 这里统一收敛为 null，由调用方返回 400，避免畸形请求击杀 Standby 进程。
+ */
+function parseRequestUrl(rawUrl: string | undefined): URL | null {
+    try {
+        const url = new URL(rawUrl ?? '/', REQUEST_URL_BASE);
+        if (url.origin !== REQUEST_URL_BASE) return null;
+        return url;
+    } catch {
+        return null;
+    }
+}
+
 export function isReadinessProbe(req: IncomingMessage): boolean {
     return Object.keys(req.headers).some((name) => name.toLowerCase() === READINESS_HEADER);
 }
@@ -116,6 +133,15 @@ export async function startHttpStandby(options: StandbyOptions = {}): Promise<St
     const sessions = new Map<string, Session>();
     const startedAt = new Date();
     let requests = 0;
+    // 实际监听端口在 listen 回调后确定；先占位，供本机 DNS 重绑定白名单在请求期读取。
+    let actualPort = requestedPort;
+
+    // 本地回环监听时启用 SDK 的 DNS 重绑定防护；平台/0.0.0.0 模式由 Apify 网关前置校验。
+    const localAllowedHosts = (): string[] | null => {
+        if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') return null;
+        const names = host === '::1' ? ['[::1]', 'localhost'] : ['127.0.0.1', 'localhost'];
+        return [...new Set(names.flatMap((name) => [name, `${name}:${actualPort}`]))];
+    };
 
     const sweeper = setInterval(() => {
         const cutoff = Date.now() - sessionIdleMs;
@@ -159,9 +185,12 @@ export async function startHttpStandby(options: StandbyOptions = {}): Promise<St
             }
             // New (possibly short-lived) session-less exchange.
             let assignedId: string | undefined;
+            const allowedHosts = localAllowedHosts();
             const transport = new StreamableHTTPServerTransport({
                 sessionIdGenerator: () => randomUUID(),
                 enableJsonResponse: jsonResponse,
+                // 仅在本地回环监听时开启 Host 白名单，防止恶意网页经 DNS 重绑定调用本地 MCP 端点。
+                ...(allowedHosts ? { enableDnsRebindingProtection: true, allowedHosts } : {}),
                 onsessioninitialized: (id) => {
                     assignedId = id;
                 },
@@ -189,9 +218,15 @@ export async function startHttpStandby(options: StandbyOptions = {}): Promise<St
 
     const httpServer = createServer((req, res) => {
         requests += 1;
-        const url = new URL(req.url ?? '/', 'http://localhost');
         const method = (req.method ?? 'GET').toUpperCase();
         res.setHeader('x-powered-by', `${PACKAGE_NAME}/${PACKAGE_VERSION}`);
+        // 畸形 request-target 只允许返回 400，绝不能把解析异常冒泡成未捕获异常。
+        const url = parseRequestUrl(req.url);
+        if (!url) {
+            logger.warn('rejected malformed request target', { method });
+            sendJson(res, 400, { error: 'bad_request' }, corsHeaders(req));
+            return;
+        }
         if (method === 'OPTIONS') {
             res.writeHead(204, corsHeaders(req));
             res.end();
@@ -235,6 +270,7 @@ export async function startHttpStandby(options: StandbyOptions = {}): Promise<St
     });
     const address = httpServer.address();
     const port = typeof address === 'object' && address ? address.port : requestedPort;
+    actualPort = port;
 
     const close = async (): Promise<void> => {
         clearInterval(sweeper);
@@ -266,6 +302,11 @@ export async function startHttpStandby(options: StandbyOptions = {}): Promise<St
 }
 
 async function main(): Promise<void> {
+    // 纵深防御：任何遗漏的未捕获异常都记录后非零退出，让平台/进程管理器重启而不是僵死。
+    process.on('uncaughtException', (error) => {
+        logger.error('uncaught exception', { error: error instanceof Error ? error.stack ?? error.message : String(error) });
+        process.exit(1);
+    });
     const port = Number.parseInt(process.env.ACTOR_WEB_SERVER_PORT ?? process.env.PORT ?? '3000', 10);
     const safePort = Number.isFinite(port) && port > 0 ? port : 3000;
     let input: StandbyInput = {};

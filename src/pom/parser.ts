@@ -290,8 +290,11 @@ export function parsePom(xml: string): PomModel {
         throw new PomParseError('Malformed pom.xml: <project> root element with <artifactId> or <parent> not found');
     }
 
-    const ctx: InterpolationContext = { properties: {}, rawPom: project, warnings: [] };
-    ctx.properties = collectProperties(project, ctx);
+    // 第一遍属性解析只用于建立属性表，必须丢弃这一遍的警告：
+    // 此时 ctx.properties 还是空表，跨属性引用（如 <b>${a}</b>）会被误判为 Unresolved。
+    const firstPassCtx: InterpolationContext = { properties: {}, rawPom: project, warnings: [] };
+    const firstPassProperties = collectProperties(project, firstPassCtx);
+    const ctx: InterpolationContext = { properties: firstPassProperties, rawPom: project, warnings: [] };
 
     const model: PomModel = {
         packaging: 'jar',
@@ -313,7 +316,7 @@ export function parsePom(xml: string): PomModel {
     if (model.parent && !model.groupId) model.groupId = model.parent.groupId;
     if (model.parent && !model.version) model.version = model.parent.version;
 
-    // Properties can reference project.* values that need the parent; re-run once with the final model.
+    // 第二遍用第一遍属性表解析跨属性/项目级引用，并只把这一遍真正未解析的占位符记入 ctx.warnings。
     ctx.properties = collectProperties(project, ctx);
     model.properties = ctx.properties;
 
