@@ -22,6 +22,20 @@ test('finding-counts input produces the documented deterministic numbers', () =>
     assert.deepEqual(r.inputs, { moduleCount: 1, testCoverageLevel: 'low', teamSize: 2, targetBootLine: '4.2', findingCounts: { blocker: 2, high: 3, medium: 0, low: 0, info: 0 }, bootVersion: null, javaVersion: null, basis: 'finding-counts' });
 });
 
+test('explicit findingCounts takes precedence over pomXml and never parses the POM', () => {
+    // 回归：显式 counts 与 pomXml 同给时不得解析 pom、不得静默丢弃 counts，basis 必须标 finding-counts。
+    const withBrokenPom = estimateMigrationEffort({ pomXml: '<project><broken', findingCounts: { blocker: 1 } });
+    assert.equal(withBrokenPom.inputs.basis, 'finding-counts');
+    assert.deepEqual(withBrokenPom.inputs.findingCounts, { blocker: 1, high: 0, medium: 0, low: 0, info: 0 });
+    assert.equal(withBrokenPom.analysis, undefined);
+    assert.equal(withBrokenPom.risk.score, 15 + 8, 'blocker 15 + unknown coverage 8');
+
+    const blockerPom = estimateMigrationEffort({ pomXml: POM_BOOT34, findingCounts: { high: 2 } });
+    assert.equal(blockerPom.inputs.basis, 'finding-counts');
+    assert.equal(blockerPom.inputs.findingCounts.blocker, 0, 'POM findings are not silently merged or preferred');
+    assert.equal(blockerPom.inputs.findingCounts.high, 2);
+});
+
 test('identical inputs produce identical output', () => {
     const a = estimateMigrationEffort({ pomXml: POM_BOOT34, moduleCount: 6, testCoverageLevel: 'medium', teamSize: 3 });
     const b = estimateMigrationEffort({ pomXml: POM_BOOT34, moduleCount: 6, testCoverageLevel: 'medium', teamSize: 3 });

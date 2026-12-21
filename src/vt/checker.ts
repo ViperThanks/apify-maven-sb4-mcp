@@ -400,6 +400,7 @@ export function checkVirtualThreadConfig(input: VtCheckInput): VtResult {
 
     // 5. HikariCP sizing (only meaningful when a datasource is expected)
     if (vtEnabled && datasourceConfigured) {
+        // HikariCP 未显式配置 maximum-pool-size 时默认 10，该值直接决定 Tomcat 连接数与池的争用比。
         const effectiveMax = maximumPoolSize ?? 10;
         const totalConnections = effectiveMax * instances;
         if (maximumPoolSize === null) {

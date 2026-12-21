@@ -294,8 +294,17 @@ export function analyzePomModel(pom: PomModel, targetBootLine = '4.2'): Analysis
 
     const compilerPlugin = pom.plugins.find((p) => p.artifactId === 'maven-compiler-plugin');
     if (compilerPlugin && !compilerPlugin.managedOnly) {
-        const parameters = compilerPlugin.configuration.parameters;
-        if (parameters !== true && parameters !== 'true') {
+        // 三处来源按优先级决定 -parameters 是否生效：显式 plugin 配置 > maven.compiler.parameters 属性 > Boot parent 默认值。
+        const explicitParameters = compilerPlugin.configuration.parameters;
+        const propertyParameters = pom.properties['maven.compiler.parameters'];
+        const bootParentDefault = pom.parent?.groupId === BOOT_GROUP && pom.parent?.artifactId === BOOT_PARENT_ARTIFACT;
+        const parametersEnabled =
+            explicitParameters !== undefined
+                ? explicitParameters === true || explicitParameters === 'true'
+                : propertyParameters !== undefined
+                  ? propertyParameters.trim().toLowerCase() === 'true'
+                  : bootParentDefault;
+        if (!parametersEnabled) {
             findings.push({
                 ruleId: 'COMPILER-PARAMETERS-MISSING',
                 category: 'build',

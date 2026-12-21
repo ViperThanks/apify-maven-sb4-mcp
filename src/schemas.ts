@@ -72,7 +72,7 @@ export const AnalyzeInputSchema = z
             ctx.addIssue({ code: 'custom', message: 'Provide either pomXml (raw pom.xml) or a non-empty dependencies[] list.', path: ['pomXml'] });
         }
         if (hasPom && hasDeps) {
-            ctx.addIssue({ code: 'custom', message: 'Provide only one of pomXml or dependencies; pomXml takes precedence.', path: ['dependencies'] });
+            ctx.addIssue({ code: 'custom', message: 'Provide only one of pomXml or dependencies; they cannot be combined.', path: ['dependencies'] });
         }
     });
 
@@ -222,10 +222,15 @@ export type VtCheckOutput = z.infer<typeof VtCheckOutputSchema>;
 
 export const EstimateInputSchema = z
     .object({
-        pomXml: z.string().optional().describe('Raw pom.xml; findings are derived from it (preferred).'),
-        dependencies: z.array(GavSchema).optional().describe('Alternative dependency GAV list (ignored when pomXml is given).'),
+        // pom.xml 原文：未显式给出 findingCounts 时优先从 POM 推导发现项；给出 counts 后不再解析，避免无效 XML 影响整单。
+        pomXml: z.string().optional().describe('Raw pom.xml; findings are derived from it (preferred unless findingCounts is provided).'),
+        // 依赖 GAV 列表：与 pomXml 互斥，避免同一请求里两套依赖来源产生口径歧义。
+        dependencies: z.array(GavSchema).optional().describe('Alternative dependency GAV list (cannot be combined with pomXml).'),
+        // 属性表：为 dependencies 输入提供 java.version 等版本口径；显式 counts 场景下仍可用于细化版本风险。
         properties: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-        parent: z.object({ groupId: z.string(), artifactId: z.string(), version: z.string().optional() }).optional(),
+        // parent 坐标：与 AnalyzeInputSchema 对齐并把 version 收紧为必填，确保 Boot 版本来源可追溯。
+        parent: z.object({ groupId: z.string(), artifactId: z.string(), version: z.string() }).optional(),
+        // 显式发现项计数：优先于 pomXml/dependencies，不解析 POM，inputs.basis 固定为 finding-counts。
         findingCounts: z
             .object({
                 blocker: z.number().int().min(0).optional(),
@@ -234,7 +239,7 @@ export const EstimateInputSchema = z
                 low: z.number().int().min(0).optional(),
             })
             .optional()
-            .describe('Use counts from a previous analyze_pom_sb4_readiness result instead of re-parsing the POM.'),
+            .describe('Use counts from a previous analyze_pom_sb4_readiness result. When provided it takes precedence over pomXml/dependencies: the POM is not parsed and inputs.basis is "finding-counts".'),
         moduleCount: z.number().int().min(1).default(1).describe('Number of Maven/Gradle modules to upgrade. Default 1.'),
         testCoverageLevel: z.enum(COVERAGE_LEVELS).default('unknown').describe('Automated test coverage level of the codebase. Default "unknown".'),
         teamSize: z.number().int().min(1).default(2).describe('Engineers working in parallel; only affects the calendar estimate. Default 2.'),
@@ -243,8 +248,13 @@ export const EstimateInputSchema = z
     .superRefine((value, ctx) => {
         const hasPom = typeof value.pomXml === 'string' && value.pomXml.trim().length > 0;
         const hasDeps = Array.isArray(value.dependencies) && value.dependencies.length > 0;
+        const hasCounts = value.findingCounts !== undefined;
+        // 与 AnalyzeInputSchema 对齐：空输入不应扣费返回默认估值，必须至少提供一种估算依据。
+        if (!hasPom && !hasDeps && !hasCounts) {
+            ctx.addIssue({ code: 'custom', message: 'Provide pomXml, a non-empty dependencies[] list, or findingCounts.', path: ['pomXml'] });
+        }
         if (hasPom && hasDeps) {
-            ctx.addIssue({ code: 'custom', message: 'Provide only one of pomXml or dependencies; pomXml takes precedence.', path: ['dependencies'] });
+            ctx.addIssue({ code: 'custom', message: 'Provide only one of pomXml or dependencies; they cannot be combined.', path: ['dependencies'] });
         }
     });
 

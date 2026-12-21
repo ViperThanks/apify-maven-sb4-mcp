@@ -7,7 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [0.1.1] - 2026-12-21
+
+### Changed
+
+- `estimate_sb4_migration_effort` input contract tightened: `parent.version` is now required (aligned with
+  `AnalyzeInputSchema`), empty input is rejected instead of returning a default estimate, and explicit
+  `findingCounts` takes precedence over `pomXml`/`dependencies` without parsing the POM.
+
+### Fixed
+
+- Standby HTTP server now validates and try/catches request-target parsing, returning HTTP 400 for malformed
+  targets such as `GET //` instead of crashing the process; the crash path is covered by the HTTP E2E test
+  and `scripts/docker-smoke.mjs`.
+- Chained Maven property interpolation no longer leaks first-pass `Unresolved property` warnings into
+  `stats.parseWarnings`.
+- `COMPILER-PARAMETERS-MISSING` respects the Spring Boot parent default, the `maven.compiler.parameters`
+  property and explicit plugin overrides, removing false positives on Boot-parent POMs.
+- `analyze_pom_sb4_readiness` no longer fails with no result when the second (online lookup) pay-per-event
+  charge fails: it degrades `online` to `skipped`/`billing` and reports only the successful first charge.
+- `estimate_sb4_migration_effort` treats explicit `findingCounts` as the `finding-counts` basis and skips
+  POM parsing, fixing silently discarded findings and basis mislabeling when both inputs are supplied.
+- Explicit MCP server version now comes from the shared package version constant; `package.json` bumped to
+  0.1.1.
+- Local loopback Standby mode enables Host header validation (DNS-rebinding protection) for the MCP transport.
+- Added regressions for malformed request-targets, DNS-rebinding Host validation, chained properties,
+  Boot-parent compiler parameters, second-charge billing degradation, estimator precedence, schema
+  validation messages and the HikariCP default pool size of 10.
+
+### Infrastructure
 
 - Repository foundation: expanded `.gitignore`, static privacy/leak audit (`scripts/privacy-audit.mjs`),
   dedicated `privacy-audit` CI job, `AGENTS.md`, `docs/RELEASING.md`, release notes configuration

@@ -17,7 +17,7 @@ import { runOnlineLookup, DEFAULT_ONLINE_OPTIONS, type OnlineLookupOptions, type
 import { createPpeMeter, EVENT_PRICES_USD, PPE_EVENTS, type ChargeOutcome, type PpeMeter } from './billing/ppe.js';
 import { AnalyzeInputSchema, AnalyzeOutputSchema, EstimateInputSchema, EstimateOutputSchema, VtCheckInputSchema, VtCheckOutputSchema, type AnalyzeOutput, type EstimateOutput, type VtCheckOutput } from './schemas.js';
 import { modelFromStructured, parsePom } from './pom/parser.js';
-import { RULES_VERIFIED_ON } from './version.js';
+import { PACKAGE_VERSION, RULES_VERIFIED_ON } from './version.js';
 import { logger } from './log.js';
 import { compareVersions, versionLine } from './util/versions.js';
 
@@ -69,7 +69,7 @@ export function createMcpServer(deps: ServerDependencies): McpServer {
     const summaryLimit = deps.summaryFindingLimit ?? 25;
 
     const server = new McpServer(
-        { name: 'maven-sb4-compat-mcp', version: '0.1.0' },
+        { name: 'maven-sb4-compat-mcp', version: PACKAGE_VERSION },
         {
             capabilities: { tools: {} },
             instructions:
@@ -81,7 +81,8 @@ export function createMcpServer(deps: ServerDependencies): McpServer {
 
     const billingBlock = (outcomes: ChargeOutcome[]): AnalyzeOutput['billing'] => ({
         mode: outcomes[0]?.mode ?? 'dry-run',
-        chargedUsd: outcomes.every((o) => o.ok) ? round4(outcomes.reduce((sum, o) => sum + o.chargedCount * (o.eventPriceUsd ?? 0), 0)) : null,
+        // 只汇总实际计费成功的 outcomes：第二笔扣费失败时如实只记第一笔已扣费用。
+        chargedUsd: outcomes.length === 0 ? null : round4(outcomes.reduce((sum, o) => sum + o.chargedCount * (o.eventPriceUsd ?? 0), 0)),
         events: outcomes.map((o) => ({ eventName: o.eventName, count: o.count, chargedCount: o.chargedCount, eventPriceUsd: o.eventPriceUsd })),
     });
 
@@ -111,10 +112,12 @@ export function createMcpServer(deps: ServerDependencies): McpServer {
             const onlineLookup = args.onlineLookup ?? onlineDefault;
             let onlineCharge: ChargeOutcome | undefined;
             if (onlineLookup) {
+                // 第二笔在线查询扣费失败时不再丢弃已付费的分析结果，后面降级为仅离线结果。
                 onlineCharge = await deps.meter.chargeEvent(PPE_EVENTS.onlineLookup);
-                if (!onlineCharge.ok) return billingFailure(onlineCharge);
             }
-            const outcomes = onlineCharge ? [charge, onlineCharge] : [charge];
+            const onlineBillingFailed = onlineLookup && onlineCharge?.ok === false;
+            // 计费输出只包含成功扣费的事件；失败的在线查询扣费不计入 billing.events。
+            const outcomes = onlineCharge?.ok ? [charge, onlineCharge] : [charge];
 
             try {
                 const target = args.targetBootLine ?? '4.2';
@@ -122,7 +125,11 @@ export function createMcpServer(deps: ServerDependencies): McpServer {
                 const resolved: AnalysisResult = analyzePomModel(pom, target);
 
                 let online: AnalyzeOutput['online'] = null;
-                if (onlineLookup) {
+                if (onlineBillingFailed) {
+                    // 在线查询未扣费成功：仍返回离线分析，并显式标注 skipped/billing，避免调用方付费却无结果。
+                    logger.warn('online lookup charge failed; degrading to offline analysis', { error: onlineCharge?.error });
+                    online = skippedOnlineSection('billing');
+                } else if (onlineLookup) {
                     const lookup = await runOnlineLookup([...pom.dependencies, ...pom.managedDependencies], onlineOptions);
                     online = toOnlineSection(lookup, pom.dependencies);
                 }
@@ -203,6 +210,18 @@ export function createDefaultMcpServer(overrides: Partial<ServerDependencies> = 
     const meter = overrides.meter ?? createPpeMeter();
     logger.info('mcp server created', { billingMode: meter.mode, billingLog: meter.logPath, onlineLookupDefault: overrides.onlineLookupDefault ?? defaultOnlineLookup() });
     return createMcpServer({ ...overrides, meter });
+}
+
+/** 在线查询因计费失败被跳过时的占位结果，字段口径与 runOnlineLookup 的 skipped 状态保持一致。 */
+function skippedOnlineSection(reason: string): NonNullable<AnalyzeOutput['online']> {
+    return {
+        status: 'skipped',
+        reason,
+        durationMs: 0,
+        mavenCentral: { status: 'skipped', checked: 0, results: [] },
+        osv: { status: 'skipped', queried: 0, vulnerabilities: [] },
+        updateCandidates: [],
+    };
 }
 
 function toOnlineSection(lookup: OnlineResult, declared: Array<{ groupId: string; artifactId: string; version?: string }>): NonNullable<AnalyzeOutput['online']> {

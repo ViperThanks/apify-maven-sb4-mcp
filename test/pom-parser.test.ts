@@ -35,6 +35,23 @@ test('interpolates ${property} versions and reports unresolved placeholders as w
     assert.equal(pom.warnings.length, 0);
 });
 
+test('chained property interpolation produces no spurious unresolved-property warning', () => {
+    // 回归：第一遍属性解析的空属性表不应把 ${lib.version} 这类跨属性引用记进 warnings。
+    const pom = parsePom(`<project>
+  <groupId>g</groupId><artifactId>chain</artifactId><version>1</version>
+  <properties>
+    <lib.version>2.21.1</lib.version>
+    <lib2.version>\${lib.version}</lib2.version>
+  </properties>
+  <dependencies>
+    <dependency><groupId>com.example</groupId><artifactId>lib2</artifactId><version>\${lib2.version}</version></dependency>
+  </dependencies>
+</project>`);
+    assert.equal(pom.properties['lib2.version'], '2.21.1');
+    assert.equal(pom.dependencies[0].version, '2.21.1');
+    assert.deepEqual(pom.warnings, []);
+});
+
 test('BOM-first pom: detects ${spring-boot.version} property, ${project.version} aliasing and unresolved properties', () => {
     const pom = parsePom(POM_BOOT35_BOM);
     assert.equal(pom.parent, undefined);
@@ -44,7 +61,7 @@ test('BOM-first pom: detects ${spring-boot.version} property, ${project.version}
     assert.equal(pom.properties['myapp.commons.version'], '2.0.0', 'project.version resolved through a chained property');
     const commons = pom.dependencies.find((d) => d.artifactId === 'commons');
     assert.equal(commons?.version, '2.0.0');
-    assert.ok(pom.warnings.some((w) => w.includes('does.not.exist')), 'unresolved property is reported, not thrown');
+    assert.deepEqual(pom.warnings, ['Unresolved property ${does.not.exist}'], 'only genuinely unresolved properties are reported');
     assert.equal(pom.properties['unresolved.thing'], '${does.not.exist}');
     assert.deepEqual(pom.modules, ['service-core', 'service-web']);
     const starterWeb = pom.dependencies.find((d) => d.artifactId === 'spring-boot-starter-web');

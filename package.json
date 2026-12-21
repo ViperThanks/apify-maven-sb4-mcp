@@ -1,6 +1,6 @@
 {
   "name": "apify-maven-sb4-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MCP server (Apify Standby + local stdio) that checks Maven pom.xml files for Spring Boot 4 / Jackson 3 / Spring Security 7 / Hibernate 7 / Jakarta EE 11 / Java 25 readiness, diagnoses Java 25 virtual-thread config, and estimates migration effort.",
   "license": "MIT",
   "type": "module",

@@ -106,7 +106,7 @@ test('real stdio MCP roundtrip: initialize -> tools/list -> tools/call x3 with P
     });
     assert.equal(init.protocolVersion, '2025-06-18');
     assert.equal(init.serverInfo.name, 'maven-sb4-compat-mcp');
-    assert.equal(init.serverInfo.version, '0.1.0');
+    assert.equal(init.serverInfo.version, '0.1.1');
     assert.ok(init.capabilities.tools, 'tools capability advertised');
     assert.ok(typeof init.instructions === 'string' && init.instructions.includes('analyze_pom_sb4_readiness'));
     client.notify('notifications/initialized');

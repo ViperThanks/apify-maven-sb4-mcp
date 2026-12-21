@@ -19,6 +19,11 @@ test('exhaustion YAML: virtual threads enabled with limits in the wrong places',
         assert.ok(ids(r).includes(expected), `expected ${expected}`);
     }
     assert.equal(r.findings.find((f) => f.id === 'VT-HIKARI-POOL-UNSET')?.severity, 'high');
+    // 锁定 HikariCP 默认池 10 的计算口径（变异 ?? 10 -> ?? 20 时必须失败）。
+    const ratio = r.findings.find((f) => f.id === 'VT-TOMCAT-MAX-CONNECTIONS-RATIO');
+    assert.ok(ratio, 'expected VT-TOMCAT-MAX-CONNECTIONS-RATIO');
+    assert.match(ratio.title, /8192 concurrent connections can contend for 10 JDBC connection\(s\)/);
+    assert.match(ratio.detail, /Tomcat accepts 8192 connections;.*819:1 ratio/);
     assert.equal(r.poolSizing.recommendedMaximumPoolSize, 17, '8 cores * 2 + 1 = 17, db ceiling 80');
     assert.equal(r.poolSizing.dbBasedCeiling, 80);
     assert.equal(r.poolSizing.recommendedConcurrencyLimit, 68);

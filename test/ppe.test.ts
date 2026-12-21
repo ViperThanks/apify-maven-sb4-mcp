@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPpeMeter, EVENT_PRICES_USD, PPE_EVENTS, eventPriceUsd, defaultBillingLogPath, type Charger } from '../dist/billing/ppe.js';
 import { currentRequestId, requestIdFromHeaders, runWithRequestScope, ACTOR_REQUEST_ID_HEADER } from '../dist/billing/request-context.js';
+import { startHttpStandby, MCP_PATH, SESSION_HEADER } from '../dist/http-standby.js';
+import { POM_BOOT34 } from './helpers.js';
 
 function tempLog(): { dir: string; file: string; cleanup: () => void } {
     const dir = mkdtempSync(path.join(tmpdir(), 'ppe-test-'));
@@ -145,4 +147,46 @@ test('telemetry directory creation cannot hang: on Linux a procfs path fails fas
     assert.equal((await hung.chargeEvent(PPE_EVENTS.estimate)).ok, true);
     assert.ok(Date.now() - started < 1_000, `charge resolved in ${Date.now() - started}ms`);
     assert.equal(hung.totals().events, 1);
+});
+
+test('apify mode: second charge (onlineLookup) failure degrades to offline analysis and bills only the first charge', async (t) => {
+    // 回归：第二笔 onlineLookup 扣费失败不得丢弃已付费分析，billing 只记首笔成功扣费。
+    const calls: string[] = [];
+    const charger: Charger = async (req) => {
+        calls.push(req.eventName);
+        if (req.eventName === PPE_EVENTS.onlineLookup) throw new Error('budget exhausted');
+        return { chargedCount: req.count };
+    };
+    const meter = createPpeMeter({ isAtHome: true, charger, persist: false });
+    const handle = await startHttpStandby({ port: 0, host: '127.0.0.1', jsonResponse: true, meter, onlineLookupDefault: true });
+    t.after(() => handle.close());
+    const base = `http://127.0.0.1:${handle.port}`;
+    const accept = 'application/json, text/event-stream';
+    const init = await fetch(`${base}${MCP_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'billing-test', version: '1' } } }),
+    });
+    assert.equal(init.status, 200);
+    const sessionId = init.headers.get(SESSION_HEADER);
+    assert.ok(sessionId);
+
+    const call = await fetch(`${base}${MCP_PATH}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept, [SESSION_HEADER]: sessionId as string },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'analyze_pom_sb4_readiness', arguments: { pomXml: POM_BOOT34, onlineLookup: true } } }),
+    });
+    assert.equal(call.status, 200);
+    const body = (await call.json()) as any;
+    assert.notEqual(body.result.isError, true, body.result.content?.[0]?.text);
+    const output = body.result.structuredContent;
+    assert.equal(output.verdict, 'blocked', 'offline analysis is still delivered');
+    assert.equal(output.online.status, 'skipped');
+    assert.equal(output.online.reason, 'billing');
+    assert.equal(output.billing.chargedUsd, 0.01, 'only the successful analyze charge is reported');
+    assert.equal(output.billing.events.length, 1);
+    assert.equal(output.billing.events[0].eventName, PPE_EVENTS.analyzePom);
+    assert.equal(output.billing.events[0].chargedCount, 1);
+    assert.deepEqual(calls, [PPE_EVENTS.analyzePom, PPE_EVENTS.onlineLookup]);
+    assert.equal(meter.totals().failures, 1);
 });
