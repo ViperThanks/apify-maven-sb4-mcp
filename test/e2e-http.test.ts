@@ -182,6 +182,7 @@ test('malformed request-target (GET //) returns 400 without crashing and the ser
 });
 
 test('local loopback listener rejects foreign Host headers for DNS-rebinding protection', async (t) => {
+    // 回归：本地回环必须校验 Host 头，拒绝 DNS 重绑定来源并保持服务可用。
     const { handle } = await startStandby(t, true);
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'spoof', version: '1' } } });
     const raw = await rawHttp(

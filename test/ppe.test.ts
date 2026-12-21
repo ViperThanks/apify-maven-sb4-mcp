@@ -150,6 +150,7 @@ test('telemetry directory creation cannot hang: on Linux a procfs path fails fas
 });
 
 test('apify mode: second charge (onlineLookup) failure degrades to offline analysis and bills only the first charge', async (t) => {
+    // 回归：第二笔 onlineLookup 扣费失败不得丢弃已付费分析，billing 只记首笔成功扣费。
     const calls: string[] = [];
     const charger: Charger = async (req) => {
         calls.push(req.eventName);

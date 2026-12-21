@@ -7,13 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Repository foundation: expanded `.gitignore`, static privacy/leak audit (`scripts/privacy-audit.mjs`),
-  dedicated `privacy-audit` CI job, `AGENTS.md`, `docs/RELEASING.md`, release notes configuration
-  (`.github/release.yml`), issue and pull-request templates, and a README quick-start section.
-
 ## [0.1.1] - 2026-12-21
+
+### Changed
+
+- `estimate_sb4_migration_effort` input contract tightened: `parent.version` is now required (aligned with
+  `AnalyzeInputSchema`), empty input is rejected instead of returning a default estimate, and explicit
+  `findingCounts` takes precedence over `pomXml`/`dependencies` without parsing the POM.
 
 ### Fixed
 
@@ -30,16 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   POM parsing, fixing silently discarded findings and basis mislabeling when both inputs are supplied.
 - Explicit MCP server version now comes from the shared package version constant; `package.json` bumped to
   0.1.1.
-
-### Security
-
 - Local loopback Standby mode enables Host header validation (DNS-rebinding protection) for the MCP transport.
-
-### Tests
-
 - Added regressions for malformed request-targets, DNS-rebinding Host validation, chained properties,
   Boot-parent compiler parameters, second-charge billing degradation, estimator precedence, schema
   validation messages and the HikariCP default pool size of 10.
+
+### Infrastructure
+
+- Repository foundation: expanded `.gitignore`, static privacy/leak audit (`scripts/privacy-audit.mjs`),
+  dedicated `privacy-audit` CI job, `AGENTS.md`, `docs/RELEASING.md`, release notes configuration
+  (`.github/release.yml`), issue and pull-request templates, and a README quick-start section.
 
 ## [0.1.0] - 2026-12-20
 

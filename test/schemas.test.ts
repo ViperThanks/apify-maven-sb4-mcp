@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { AnalyzeInputSchema, EstimateInputSchema } from '../dist/schemas.js';
 
 test('AnalyzeInputSchema rejects pomXml + dependencies with an accurate message', () => {
+    // 回归：pomXml 与 dependencies 同给必须拒绝，报错文案不得误导为 pomXml 优先。
     const parsed = AnalyzeInputSchema.safeParse({
         pomXml: '<project><artifactId>x</artifactId></project>',
         dependencies: [{ groupId: 'g', artifactId: 'a' }],

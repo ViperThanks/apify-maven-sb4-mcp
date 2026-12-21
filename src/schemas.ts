@@ -222,10 +222,15 @@ export type VtCheckOutput = z.infer<typeof VtCheckOutputSchema>;
 
 export const EstimateInputSchema = z
     .object({
+        // pom.xml 原文：未显式给出 findingCounts 时优先从 POM 推导发现项；给出 counts 后不再解析，避免无效 XML 影响整单。
         pomXml: z.string().optional().describe('Raw pom.xml; findings are derived from it (preferred unless findingCounts is provided).'),
+        // 依赖 GAV 列表：与 pomXml 互斥，避免同一请求里两套依赖来源产生口径歧义。
         dependencies: z.array(GavSchema).optional().describe('Alternative dependency GAV list (cannot be combined with pomXml).'),
+        // 属性表：为 dependencies 输入提供 java.version 等版本口径；显式 counts 场景下仍可用于细化版本风险。
         properties: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+        // parent 坐标：与 AnalyzeInputSchema 对齐并把 version 收紧为必填，确保 Boot 版本来源可追溯。
         parent: z.object({ groupId: z.string(), artifactId: z.string(), version: z.string() }).optional(),
+        // 显式发现项计数：优先于 pomXml/dependencies，不解析 POM，inputs.basis 固定为 finding-counts。
         findingCounts: z
             .object({
                 blocker: z.number().int().min(0).optional(),
