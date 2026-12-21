@@ -1,5 +1,6 @@
-# CI for the Standby-mode MCP server: install/build/test/privacy-audit on Linux, plus a Docker build of the
-# release image and a live JSON-RPC smoke test against the running container (scripts/docker-smoke.mjs).
+# CI for the Standby-mode MCP server: install/typecheck/test on Linux, a dependency-free privacy audit job,
+# plus a Docker build of the release image and a live JSON-RPC smoke test against the running container
+# (scripts/docker-smoke.mjs).
 name: CI
 
 on:
@@ -19,12 +20,10 @@ env:
   CI: 'true'
   # Always run the meters in dry-run mode (no Actor platform, no charges).
   APIFY_IS_AT_HOME: '0'
-  # The Docker E2E test (test/docker.test.ts, where present) is covered end-to-end by the docker-smoke job below.
-  SKIP_DOCKER: '1'
 
 jobs:
   test-and-audit:
-    name: Test & privacy audit
+    name: Test & typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,8 +45,22 @@ jobs:
       - name: Build & test
         run: npm test
 
-      - name: Privacy audit
-        run: npm run privacy-audit
+  privacy-audit:
+    name: Privacy audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Dependency-free static scan: no npm ci / cache needed, finishes in seconds.
+      - name: Scan tree for secrets, personal paths, private IPs and internal hostnames
+        run: node scripts/privacy-audit.mjs
 
   docker-smoke:
     name: Docker build & live /mcp smoke test

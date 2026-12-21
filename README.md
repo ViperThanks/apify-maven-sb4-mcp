@@ -8,6 +8,23 @@
 
 ---
 
+## Quick start
+
+Requirements: Node.js >= 22.18 and npm.
+
+```bash
+npm ci                                  # 1) install dependencies from the lockfile
+npm run build && node dist/stdio.js     # 2) build and start the MCP server over stdio
+npm test                                # 3) run the build and full test suite
+```
+
+The stdio server reads MCP JSON-RPC from stdin and writes responses to stdout (diagnostics go to stderr);
+it waits for a client, so pipe an `initialize` request or configure it in your MCP client (see [Connect](#connect)).
+For the HTTP Standby entrypoint use `npm start` after building. Run `npm run privacy-audit` to verify the tree
+contains no secrets, personal paths, private IPs or internal hostnames.
+
+---
+
 ## Why (the problem)
 
 Spring Boot 4.0 (Nov 2025) ended OSS support on **2026-12-31**; teams are moving from Boot 3.x to **4.1 / 4.2** and from Java 17/21 to **Java 25**. OpenRewrite handles the mechanical AST edits, but the dependency-level breakages are still manual and easy to miss:
@@ -222,7 +239,7 @@ npm run smoke:docker   # docker build -t mcp-smoke:ci . + live JSON-RPC smoke te
 docker build -t maven-sb4-compat-mcp . && docker run --rm -p 3000:3000 -e ACTOR_WEB_SERVER_PORT=3000 maven-sb4-compat-mcp
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, `npm test` and the privacy audit on every push to `main` and every pull request, plus the Docker build + `scripts/docker-smoke.mjs` smoke test against the built image.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, typecheck and `npm test` in the `test-and-audit` job, the dependency-free privacy audit in a dedicated `privacy-audit` job, and the Docker build + `scripts/docker-smoke.mjs` smoke test against the built image, on every push to `main` and every pull request.
 
 Layout: `src/server.ts` (MCP tools) · `src/data/compat-rules.ts` (rule database) · `src/pom/` (parser + engine) · `src/vt/checker.ts` · `src/estimate/estimator.ts` · `src/online/lookup.ts` · `src/billing/ppe.ts` (Pay-Per-Event meter) · `src/http-standby.ts` · `src/stdio.ts`.
 
